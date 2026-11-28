@@ -8,7 +8,36 @@ tags: [c++, c++29, pattern-matching, wg21, proposals]
 draft: true
 ---
 
-**TL;DR**: EWG discussed [P2688R6] in Búzios, and took the following poll
+**TL;DR**: Pattern matching takes [complex code](https://github.com/llvm/llvm-project/blob/release/23.x/clang/lib/ScalableStaticAnalysis/Core/Serialization/JSONFormat/Artifact.cpp#L83-L98) such as:
+
+```cpp
+return std::visit(
+    [&](const auto &S) -> llvm::Error {
+      using T = std::decay_t<decltype(S)>;
+      if constexpr (std::is_same_v<T, TUSummary>) {
+        return writeTUSummary(S, Path);
+      } else if constexpr (std::is_same_v<T, LUSummary>) {
+        return writeLUSummary(S, Path);
+      } else {
+        static_assert(std::is_same_v<T, WPASuite>,
+                      "Artifact visitor must cover all variant alternatives");
+        return writeWPASuite(S, Path);
+      }
+    },
+    A);
+```
+
+and simplifies it to:
+
+```cpp
+return match (A) {
+  case { const TUSummary &S } => writeTUSummary(S, Path);
+  case { const LUSummary &S } => writeLUSummary(S, Path);
+  case { const WPASuite &S } => writeWPASuite(S, Path);
+};
+```
+
+EWG discussed [P2688R6] in Búzios, and took the following poll
 ([EWG Paper Tracker](https://github.com/cplusplus/papers/issues/1353#issuecomment-7019509541)):
 
 > EWG encourages more work in direction of P2688R6
@@ -66,13 +95,15 @@ in this post.
 [2.1 Using Pattern Matching]: https://wg21.link/p2688r6#using-pattern-matching
 [2.2 Customizing an Alternative Type]: https://wg21.link/p2688r6#customizing-an-alternative-type
 
-We'll focus on user-side examples here, from [2.1 Using Pattern Matching].
-For a library-side example, please refer to
-[2.2 Customizing an Alternative Type].
+We'll focus on user-side examples in this post, adapted from section [2.1 Using Pattern Matching].
+
+> For a library-side example, please refer to [2.2 Customizing an Alternative Type].
 
 The implementation of the proposal is available on [Compiler Explorer](https://godbolt.org)
-under `x86-64 clang (pattern matching - P2688)`. The examples from this section
-can be found at <https://godbolt.org/z/P68Y4ePe9>, so you can try stuff out as we go along.
+under `x86-64 clang (pattern matching - P2688)`. The code lives at this branch:
+[`p2688-pattern-matching`](https://github.com/mpark/llvm-project/tree/p2688-pattern-matching).
+The examples from this section can be found at <https://godbolt.org/z/P68Y4ePe9>, so you can
+try stuff out as we go along.
 
 [The Rust Programming Language]: https://doc.rust-lang.org/book/ch06-02-match.html
 
@@ -337,6 +368,230 @@ initialization.
 A single-pattern test produces `bool` whether the pattern matched or not.
 A *pattern condition* additionally makes names introduced by its pattern
 available in subsequent conditions and the successful branch.
+
+# Real Examples
+
+[`p2688-selfhost`]: https://github.com/mpark/llvm-project/tree/p2688-selfhost
+
+Let's take a look at some real examples. I've been trying out using pattern
+matching in the Clang/LLVM codebase itself at [`p2688-selfhost`].
+
+## Variant Dispatch
+
+Let's take a look at this function [`JSONFormat::writeArtifact`](https://github.com/llvm/llvm-project/blob/release/23.x/clang/lib/ScalableStaticAnalysis/Core/Serialization/JSONFormat/Artifact.cpp#L83-L98) from Clang.
+
+Given `A` which is of type `std::variant<TUSummary, LUSummary, WPASuite>`:
+
+```cpp
+llvm::Error JSONFormat::writeArtifact(const Artifact &A, llvm::StringRef Path) {
+  return std::visit(
+      [&](const auto &S) -> llvm::Error {
+        using T = std::decay_t<decltype(S)>;
+        if constexpr (std::is_same_v<T, TUSummary>) {
+          return writeTUSummary(S, Path);
+        } else if constexpr (std::is_same_v<T, LUSummary>) {
+          return writeLUSummary(S, Path);
+        } else {
+          static_assert(std::is_same_v<T, WPASuite>,
+                        "Artifact visitor must cover all variant alternatives");
+          return writeWPASuite(S, Path);
+        }
+      },
+      A);
+}
+```
+
+This becomes:
+
+```cpp
+llvm::Error JSONFormat::writeArtifact(const Artifact &A, llvm::StringRef Path) {
+  return match (A) {
+    case { const TUSummary &S } => writeTUSummary(S, Path);
+    case { const LUSummary &S } => writeLUSummary(S, Path);
+    case { const WPASuite &S } => writeWPASuite(S, Path);
+  };
+}
+```
+
+No generic lambda, no `std::decay_t`, no `if constexpr`, no `std::is_same_v`, no `static_assert`.
+
+## LLDB Response
+
+This example is from LLDB in a response serialization function, [`toJSON`](https://github.com/llvm/llvm-project/blob/release/23.x/lldb/tools/lldb-dap/Protocol/ProtocolBase.cpp#L132-L146).
+
+`R.message` is of type `std::optional<std::variant<ResponseMessage, String>>`.
+
+```cpp
+if (R.message) {
+  if (const auto *messageEnum =
+          std::get_if<ResponseMessage>(&*R.message)) {
+    switch (*messageEnum) {
+      case eResponseMessageCancelled:
+        Result.insert({"message", "cancelled"});
+        break;
+      case eResponseMessageNotStopped:
+        Result.insert({"message", "notStopped"});
+        break;
+    }
+  } else if (const auto *messageString =
+                 std::get_if<String>(&*R.message)) {
+    Result.insert({"message", *messageString});
+  }
+}
+```
+
+There are two levels of nested-ness here. The top-level is checking the state of
+`optional`, the next is dispatching on the `variant` using `std::get_if`, and
+the last is a `switch` in the `ResponseMessage` case.
+
+We can collapse these levels into the patterns themselves, keeping the overall
+construct flat:
+
+```cpp
+match (R.message) {
+  case {} => ;
+  case { { eResponseMessageCancelled } } => Result.insert({"message", "cancelled"});
+  case { { eResponseMessageNotStopped } } => Result.insert({"message", "notStopped"});
+  case { { const String &message } } => Result.insert({"message", message});
+}
+```
+
+We do nothing for an empty optional. For the rest, the outer `{ ... }` unwraps
+the `optional`, and the inner `{ ... }` unwraps the `variant`. Value matching
+on `enum` automatically provides `switch` dispatch behavior.
+
+## Custom RTTI
+
+It turns out that more projects roll their custom RTTI mechanism than I thought.
+One such example is ubiquitous in Clang/LLVM itself.
+
+One of the hierarchies in Clang is `Decl`. There are derived classes such as
+`FunctionDecl` and `VarDecl` that inherit from `Decl`. There is a parallel
+`enum` class that represents each of the derived classes.
+
+Given a `D` of type `Decl`, there are two general dispatch mechanisms used
+throughout Clang:
+
+<table class="code-comparison">
+<thead>
+<tr><th><code>switch</code> + <code>cast</code></th><th><code>dyn_cast</code></th></tr>
+</thead>
+<tbody>
+<tr>
+<td markdown="block">
+
+```cpp
+switch (D->getKind()) {
+  case Decl::Function: {
+    use(cast<FunctionDecl>(D));
+    break;
+  }
+  case Decl::Var: {
+    use(cast<VarDecl>(D));
+    break;
+  }
+}
+```
+
+</td>
+<td markdown="block">
+
+```cpp
+if (const auto *FD = dyn_cast<FunctionDecl>(D))
+  use(FD);
+else if (const auto *VD = dyn_cast<VarDecl>(D))
+  use(VD);
+```
+
+</td>
+</tr>
+</tbody>
+</table>
+
+The "`switch` + cast" approach has the benefit that you get exhaustiveness
+checking, since most compilers provide warnings on missing enumerators when
+matching on an `enum`. The downsides are that you have to (1) know about the
+existence of the parallel `enum` at all, and (2) need to maintain this mapping.
+For example, `case Decl::Function` must be paired with `cast<FunctionDecl>(D)`.
+
+The "`dyn_cast`" approach has the benefit that you don't have to know about the
+parallel `enum` at all. You can just `dyn_cast<FunctionDecl>(D)` and that's it.
+The downside is that you don't get exhaustiveness checking at all, since it's
+just a chain of `if`/`else if` at the end of the day.
+
+We can get the best of both:
+
+```cpp
+match (*D) {
+  case { const FunctionDecl& FD } => use(&FD);
+  case { const VarDecl& VD } => use(&VD);
+}
+```
+
+No need to know about the parallel `enum`, no need to maintain mappings, and
+you get exhaustiveness checking.
+
+### Sub-Hierarchies (Bonus)
+
+> This is something I did not have time to present to EWG, but it's interesting
+> enough that I want to cover here.
+
+Within the `Decl` hierarchy, there are some **sub-hierarchies** as well.
+For example, `ObjCContainerDecl` inherits from `Decl` and has 5 concrete classes
+under it.
+
+This example comes from [`USRGenerator::VisitObjCContainerDecl`](https://github.com/llvm/llvm-project/blob/release/23.x/clang/lib/UnifiedSymbolResolution/USRGeneration.cpp#L466-L518) in Clang.
+
+Given `D` of type `const ObjCContainerDecl*`, it uses the "`switch` + cast"
+approach like this:
+
+```cpp
+switch (D->getKind()) {
+  default:
+    llvm_unreachable("Invalid ObjC container.");
+  case Decl::ObjCInterface:
+  case Decl::ObjCImplementation:
+    GenObjCClass(...);
+    break;
+  case Decl::ObjCCategory:
+    GenObjCCategory(...);
+    break;
+  case Decl::ObjCCategoryImpl:
+    GenObjCCategory(...);
+    break;
+  case Delc::ObjCProtocolDecl:
+    GenObjCProtocol(...);
+    break;
+}
+```
+
+Earlier, I said that "`switch` + cast" offers exhaustiveness checking. But here,
+we've lost it. The `default: llvm_unreachable(...);` case at the top which means
+that omitting any of the 5 concrete cases no longer diagnoses anything for us!
+
+This is due to the fact that `getKind()` still returns a `Decl::Kind`, even if
+we're constrained to `ObjCContainerDecl` in this case. There is no separate
+`ObjCContainerDecl::Kind` that returns only the 5 options.
+
+However, the `alternative_traits` opt-in mechanism allows specializing
+`alternative_traits<ObjCContainerDecl>` specifically. That specialization lists
+the 5 concrete derived classes directly, and we regain exhaustiveness checking.
+
+The usage code would look like:
+
+```cpp
+match (*D) {
+  case { const ObjCInterfaceDecl& } or
+       { const ObjCImplementationDecl& } => GenObjCClass(...);
+  case { const ObjCCategoryDecl& CD } => GenObjCCategory(...);
+  case { const ObjCCategoryImplDecl& CD } => GenObjCCategory(...);
+  case { const ObjCProtocolDecl& PD } => GenObjCProtocol(...);
+}
+```
+
+In [`p2688-selfhost`], the codegen mechanism is updated such that
+the `alternative_traits` specializations are automatically generated for
+`Decl`, `Stmt`, and the intermediate nodes in [DeclNodes.td](https://github.com/llvm/llvm-project/blob/release/23.x/clang/include/clang/Basic/DeclNodes.td) and [StmtNodes.td](https://github.com/llvm/llvm-project/blob/release/23.x/clang/include/clang/Basic/StmtNodes.td).
 
 # Directional Consensus in EWG
 
