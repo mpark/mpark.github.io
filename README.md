@@ -47,3 +47,10 @@ To update the theme, change the revision in `remote_theme` in `_config.yml`, the
 build and check the site. Theme updates no longer require rebasing the site.
 See the [upstream documentation](https://github.com/mmistakes/so-simple-theme#readme)
 for available theme settings.
+
+## Syntax highlighting
+
+Jekyll's default Rouge highlighter and the theme's colors handle code blocks.
+A small script in `_includes/head-custom.html` colors contextual `match` and fixes
+Rouge's classification of `default:` as a label. It handles both `cpp` and `c++`
+fenced code labels.

@@ -1,5 +1,26 @@
 <link rel="icon" href="{{ '/favicon.ico' | relative_url }}">
 <link rel="icon" type="image/png" href="{{ '/favicon.png' | relative_url }}">
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  document.querySelectorAll('[class~="language-cpp"] pre code, [class~="language-c++"] pre code').forEach(function (code) {
+    // `match` is contextual before a subject list (or `constexpr`).
+    code.querySelectorAll('.n, .nf').forEach(function (token) {
+      if (token.textContent !== 'match') return;
+      var next = token.nextSibling;
+      while (next && /^\s*$/.test(next.textContent)) next = next.nextSibling;
+      if (next && /^(?:\(|constexpr\b)/.test(next.textContent)) token.className = 'k';
+    });
+
+    // Rouge mistakes `default:` at the start of a line for an ordinary label.
+    code.querySelectorAll('.nl').forEach(function (token) {
+      if (token.textContent !== 'default:') return;
+      token.className = 'k';
+      token.textContent = 'default';
+      token.after(document.createTextNode(':'));
+    });
+  });
+});
+</script>
 <style>
   p {
     margin-bottom: 1rem;
