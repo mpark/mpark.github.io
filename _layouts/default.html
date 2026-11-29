@@ -29,6 +29,8 @@
     {% assign main_js = '/assets/js/main.min.js' | relative_url %}
     {% assign main_js_versioned = main_js | append: '?v=' | append: theme_revision %}
     {% capture theme_scripts %}{% include scripts.html %}{% endcapture %}
+    {% comment %}Keep MathJax's delimiter finder alongside the theme's legacy script-block finder.{% endcomment %}
+    {% assign theme_scripts = theme_scripts | replace: 'find: [10,', 'findLegacyScripts: [10,' %}
     {{ theme_scripts | replace: main_js, main_js_versioned }}
   </body>
 
