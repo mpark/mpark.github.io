@@ -4,6 +4,7 @@ description: from Shower Thoughts to Ruminations
 url: https://mpark.github.io
 baseurl: ""
 logo: /images/profile.jpg
+read_time: true
 
 remote_theme: mmistakes/so-simple-theme@0128355ab62c20740a17775ee1df5382db472cb3
 google_fonts:
