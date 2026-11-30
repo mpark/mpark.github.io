@@ -4,7 +4,6 @@ title: "Pattern Matching for C++29"
 excerpt: "Update from Búzios, a tour of P2688R6, and next steps"
 categories: programming
 tags: [c++, c++29, pattern-matching, wg21, proposals]
-draft: true
 ---
 
 **TL;DR**: Pattern matching takes [complex code](https://github.com/llvm/llvm-project/blob/release/23.x/clang/lib/ScalableStaticAnalysis/Core/Serialization/JSONFormat/Artifact.cpp#L83-L98) such as:
