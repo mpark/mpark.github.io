@@ -9,5 +9,11 @@
 - title: Trip Report
   url: /trip-report/
 
+- title: C++ Papers
+  url: /wg21-papers/
+
+- title: C++ Paper Authoring
+  url: /wg21/
+
 - title: Search
   url: /search/
