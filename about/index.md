@@ -1,16 +1,20 @@
 ---
 layout: page
-title: About MPark
-excerpt: "I love computer science and basketball."
-modified: 2016-05-04
+title: About Michael Park
+excerpt: "Software engineer at Meta working on C++ infrastructure and bringing pattern matching to C++."
+modified: 2026-11-30
 ---
 
-I'm a committer of the [Apache Mesos] project, and work as a Distributed Systems
-Engineer at [Mesosphere]. Within the realm of computer science, I'm very much
-intrigued by language design, compiler construction, and distributed systems.
+I'm Michael Park, a software engineer at Meta working on C++ infrastructure.
+My recent work focuses on deploying C++20 header units, with C++20 modules
+as the longer-term goal.
 
-I take special interest in C++, and am an active member of the ISO C++ Standards
-Committee.
+I'm also active in the ISO C++ standards committee, where I'm working to bring
+[pattern matching](https://wg21.link/p2688) to C++.
 
-[Apache Mesos]: http://mesos.apache.org/
-[Mesosphere]: https://mesosphere.com/
+I'm particularly interested in language design, compiler construction, and
+distributed systems. This blog collects my writing about C++ and occasional
+conference trip reports. You can find my projects on
+[GitHub](https://github.com/mpark).
+
+Outside programming, I enjoy basketball.
